@@ -16,7 +16,7 @@ const wrap = (fn) => (req, res, next) => {
   } catch (err) { next(err); }
 };
 
-export function apiRouter(db, config, spotify) {
+export function apiRouter(db, config, spotify, artwork) {
   const r = express.Router();
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -341,6 +341,37 @@ export function apiRouter(db, config, spotify) {
     if (q.length < 1) return res.json({ artists: [], tracks: [], albums: [], users: [] });
     res.json(S.search(db, q));
   });
+
+  /* ---------------- artwork ---------------- */
+
+  // GET /api/art/album?artist=…&name=…&size=small|large → redirect to the image, or 404.
+  r.get('/art/:kind', wrap(async (req, res) => {
+    const kind = req.params.kind;
+    const artist = String(req.query.artist || '').slice(0, 300);
+    const name = String(req.query.name || '').slice(0, 300);
+    let found = null;
+    if (kind === 'track') {
+      const a = S.findArtist(db, artist);
+      const t = a && S.findTrack(db, a.id, name);
+      found = await artwork.resolve('track', { artist, name, spotifyUri: t?.spotifyUri });
+      if (!found && t) {
+        // Fall back to the cover of the album this track is most often scrobbled from.
+        const al = db.prepare(`SELECT al.title FROM scrobbles s JOIN albums al ON al.id = s.album_id
+          WHERE s.track_id = ? GROUP BY al.id ORDER BY COUNT(*) DESC LIMIT 1`).get(t.id);
+        if (al) found = await artwork.resolve('album', { artist, name: al.title });
+      }
+    } else if (kind === 'album' || kind === 'artist') {
+      found = await artwork.resolve(kind, { artist, name });
+    } else {
+      return res.status(404).json({ error: 'Unknown artwork kind.' });
+    }
+    if (!found) {
+      res.set('Cache-Control', 'public, max-age=3600');
+      return res.status(404).json({ error: 'No artwork found.' });
+    }
+    res.set('Cache-Control', 'public, max-age=86400');
+    res.redirect(302, req.query.size === 'large' ? found.large || found.small : found.small);
+  }));
 
   /* ---------------- Spotify data import ---------------- */
 

@@ -77,14 +77,29 @@ function initials(name) {
   const words = String(name).replace(/^the\s+/i, '').split(/[\s\-_/&]+/).filter((w) => /\w/.test(w));
   return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || '?').slice(0, 2)).toUpperCase();
 }
-/** A deterministic gradient square with initials — stands in for album art. */
-export function art(name, { size, round } = {}) {
+/**
+ * A deterministic gradient square with initials. If `img` ({ kind, artist, name }) is given, the real
+ * cover/picture from /api/art is layered on top once it loads; the gradient stays as the placeholder.
+ */
+export function art(name, { size, round, img, large } = {}) {
   const h = hash(String(name).toLowerCase());
   const a = h % 360, b = (a + 40 + (h >> 9) % 80) % 360, ang = (h >> 3) % 360;
   const style = `background:linear-gradient(${ang}deg,hsl(${a} 60% 42%),hsl(${b} 70% 28%));` +
     (size ? `width:${size}px;height:${size}px;font-size:${Math.round(size / 2.6)}px;` : '') + (round ? 'border-radius:50%;' : '');
-  return html`<span class="art" style="${style}" aria-hidden="true">${initials(name)}</span>`;
+  let src = '';
+  if (img?.artist) {
+    const q = new URLSearchParams({ artist: img.artist });
+    if (img.name) q.set('name', img.name);
+    if (large) q.set('size', 'large');
+    src = `/api/art/${img.kind}?${q}`;
+  }
+  return html`<span class="art" style="${style}" aria-hidden="true">${initials(name)}${src
+    ? html`<img src="${src}" alt="" loading="lazy" decoding="async" onload="this.classList.add('ok')" onerror="this.remove()">` : ''}</span>`;
 }
+
+export const artistArt = (artist, opts = {}) => art(artist, { round: true, ...opts, img: { kind: 'artist', artist } });
+export const albumArt = (artist, album, opts = {}) => art(album, { ...opts, img: { kind: 'album', artist, name: album } });
+export const trackArt = (artist, track, opts = {}) => art(track, { ...opts, img: { kind: 'track', artist, name: track } });
 
 /* ---------- toasts & misc ---------- */
 

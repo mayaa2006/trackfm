@@ -5,6 +5,7 @@ import { sessionMiddleware, sameOriginOnly, requireUser } from './auth.js';
 import { apiRouter } from './routes/api.js';
 import { lastfmRouter, listenbrainzRouter, approvePendingToken } from './routes/scrobbler-apis.js';
 import { createSpotifyLive } from './spotify-live.js';
+import { createArtwork } from './artwork.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(here, '..', 'public');
@@ -20,12 +21,15 @@ export function loadConfig(env = process.env) {
     maxUploadMb: Number(env.MAX_UPLOAD_MB) || 500,
     spotifyClientId: env.SPOTIFY_CLIENT_ID || '',
     spotifyClientSecret: env.SPOTIFY_CLIENT_SECRET || '',
+    artwork: env.ARTWORK !== 'off',
+    artworkContact: env.ARTWORK_CONTACT || '',
   };
 }
 
 export function createApp(db, config, { fetchImpl } = {}) {
   config.pendingTokens = config.pendingTokens || new Map();
   const spotify = createSpotifyLive(db, config, fetchImpl);
+  const artwork = createArtwork(db, config, fetchImpl);
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 'loopback');
@@ -45,7 +49,7 @@ export function createApp(db, config, { fetchImpl } = {}) {
     res.json({ ok: true });
   });
 
-  app.use('/api', sameOriginOnly, apiRouter(db, config, spotify));
+  app.use('/api', sameOriginOnly, apiRouter(db, config, spotify, artwork));
 
   app.use(express.static(PUBLIC_DIR, { index: false, maxAge: '1h' }));
   // Single-page app: every other GET serves the shell.
@@ -57,5 +61,5 @@ export function createApp(db, config, { fetchImpl } = {}) {
     res.status(status).json({ error: status >= 500 ? 'Something went wrong on the server.' : err.message });
   });
 
-  return { app, spotify };
+  return { app, spotify, artwork };
 }

@@ -1,4 +1,5 @@
 import {
+  artistArt, albumArt, trackArt,
   api, html, raw, fmt, ago, dateStr, timeStr, dayKey, duration, tzOffset, art, toast,
   userUrl, artistUrl, trackUrl, albumUrl, tagUrl, periodSelect, periodLabel, pager,
 } from './ui.js';
@@ -13,7 +14,7 @@ const loveBtn = (artist, track, loved) => html`<button class="icon-btn ${loved ?
 function nowPlayingRow(np, who) {
   if (!np) return '';
   return html`<li class="now">
-    ${art(np.album || np.artist)}
+    ${np.album ? albumArt(np.artist, np.album) : trackArt(np.artist, np.track)}
     <div class="main"><div class="title"><a href="${trackUrl(np.artist, np.track)}">${np.track}</a></div>
       <div class="sub"><a href="${artistUrl(np.artist)}">${np.artist}</a>${np.album ? html` · ${np.album}` : ''}</div></div>
     <span class="meta"><span class="eq"><i></i><i></i><i></i></span>${who ? `${who} is ` : ''}scrobbling now</span>
@@ -22,7 +23,7 @@ function nowPlayingRow(np, who) {
 
 function scrobbleRow(s, { isMe, showDate = false } = {}) {
   return html`<li>
-    ${art(s.album || s.artist)}
+    ${s.album ? albumArt(s.artist, s.album) : trackArt(s.artist, s.track)}
     <div class="main"><div class="title"><a href="${trackUrl(s.artist, s.track)}">${s.track}</a></div>
       <div class="sub"><a href="${artistUrl(s.artist)}">${s.artist}</a>${s.album ? html` · <a href="${albumUrl(s.artist, s.album)}">${s.album}</a>` : ''}</div></div>
     ${state.me ? loveBtn(s.artist, s.track, s.loved) : ''}
@@ -40,7 +41,7 @@ function rankedList(items, kind, { offset = 0, user } = {}) {
     return html`<li class="bar-row">
       <span class="barfill" style="width:${(it.plays / max) * 100}%"></span>
       <span class="rank">${offset + i + 1}</span>
-      ${art(kind === 'tracks' ? it.artist : it.name, { round: kind === 'artists' })}
+      ${kind === 'artists' ? artistArt(it.name) : kind === 'albums' ? albumArt(it.artist, it.name) : trackArt(it.artist, it.name)}
       <div class="main"><div class="title"><a href="${href}">${it.name}</a></div>
         ${it.artist ? html`<div class="sub"><a href="${artistUrl(it.artist)}">${it.artist}</a></div>` : ''}</div>
       <span class="meta">${fmt(it.plays)} ${it.plays === 1 ? 'scrobble' : 'scrobbles'}${!user && it.listeners ? html` · ${fmt(it.listeners)} ${it.listeners === 1 ? 'listener' : 'listeners'}` : ''}</span>
@@ -52,7 +53,7 @@ function coverGrid(items, kind) {
   if (!items.length) return html`<p class="muted">Nothing scrobbled in this period.</p>`;
   return html`<div class="cover-grid">${items.map((it) => {
     const href = kind === 'artists' ? artistUrl(it.name) : albumUrl(it.artist, it.name);
-    return html`<a class="cover" href="${href}">${art(it.name)}
+    return html`<a class="cover" href="${href}">${kind === 'artists' ? artistArt(it.name, { round: false }) : albumArt(it.artist, it.name)}
       <div class="caption"><div class="title">${it.name}</div><div class="sub">${it.artist ? `${it.artist} · ` : ''}${fmt(it.plays)} plays</div></div></a>`;
   })}</div>`;
 }
@@ -341,7 +342,7 @@ async function userLoved(ctx, { head, enc, bindFollow }) {
   const page = Number(ctx.query.get('page')) || 1;
   const r = await api(`/users/${enc}/loved?page=${page}`);
   ctx.render(html`${head}<section class="card"><h2>${fmt(r.total)} loved tracks</h2>
-    ${r.items.length ? html`<ul class="list">${r.items.map((t) => html`<li>${art(t.artist)}
+    ${r.items.length ? html`<ul class="list">${r.items.map((t) => html`<li>${trackArt(t.artist, t.track)}
       <div class="main"><div class="title"><a href="${trackUrl(t.artist, t.track)}">${t.track}</a></div><div class="sub"><a href="${artistUrl(t.artist)}">${t.artist}</a></div></div>
       <span class="meta">loved ${ago(t.lovedAt)}</span></li>`)}</ul>` : html`<p class="muted">No loved tracks yet. Hit ♡ next to any track to love it.</p>`}
     ${pager(page, r.total, r.limit)}</section>`);
@@ -384,7 +385,7 @@ async function userStats(ctx, { head, enc, bindFollow }) {
     </div>
     <div class="grid-2-even">
       <section class="card"><h2>Artists discovered</h2><p class="muted small">First scrobbled in this period.</p>
-        ${s.newArtists.length ? html`<ol class="list">${s.newArtists.map((a) => html`<li>${art(a.name, { round: true })}<div class="main"><div class="title"><a href="${artistUrl(a.name)}">${a.name}</a></div><div class="sub">first played ${dateStr(a.firstTs)}</div></div><span class="meta">${fmt(a.plays)} plays</span></li>`)}</ol>` : html`<p class="muted">None.</p>`}</section>
+        ${s.newArtists.length ? html`<ol class="list">${s.newArtists.map((a) => html`<li>${artistArt(a.name)}<div class="main"><div class="title"><a href="${artistUrl(a.name)}">${a.name}</a></div><div class="sub">first played ${dateStr(a.firstTs)}</div></div><span class="meta">${fmt(a.plays)} plays</span></li>`)}</ol>` : html`<p class="muted">None.</p>`}</section>
       <section class="card"><h2>Year by year</h2>${barChart(s.years.map((y) => ({ label: y.year, value: y.plays })), { height: 200, labelEvery: 1, width: 440 })}
         <h3 style="margin-top:1.2rem">Where scrobbles came from</h3>
         <table class="simple">${s.sources.map((x) => html`<tr><td>${x.source}</td><td class="right">${fmt(x.plays)}</td></tr>`)}</table></section>
@@ -401,7 +402,7 @@ export async function artistPage(ctx) {
   const a = r.artist;
   const mine = r.stats.mine;
   ctx.render(html`
-    <div class="profile-head entity">${art(a.name)}
+    <div class="profile-head entity">${artistArt(a.name, { round: false, large: true })}
       <div><div class="muted small">Artist</div><h1>${a.name}</h1>
         <div class="metrics">${statMetric('Listeners', fmt(r.stats.listeners))}${statMetric('Scrobbles', fmt(r.stats.plays))}
           ${mine ? statMetric('Your scrobbles', fmt(mine.plays)) : ''}${mine?.firstTs ? statMetric('You first played', dateStr(mine.firstTs)) : ''}</div>
@@ -416,7 +417,7 @@ export async function artistPage(ctx) {
       </div>
       <div>
         <section class="card"><h2>Similar artists</h2><p class="muted small">Based on what people here play alongside ${a.name}.</p>
-          ${r.similar.length ? html`<ul class="list">${r.similar.map((s) => html`<li>${art(s.name, { round: true })}<div class="main"><a class="title" href="${artistUrl(s.name)}">${s.name}</a></div><span class="meta">${s.match}% match</span></li>`)}</ul>`
+          ${r.similar.length ? html`<ul class="list">${r.similar.map((s) => html`<li>${artistArt(s.name)}<div class="main"><a class="title" href="${artistUrl(s.name)}">${s.name}</a></div><span class="meta">${s.match}% match</span></li>`)}</ul>`
             : html`<p class="muted">Not enough listening data yet.</p>`}</section>
         <section class="card"><h2>Top listeners</h2>${listenersList(r.topListeners)}</section>
       </div>
@@ -450,7 +451,7 @@ export async function trackPage(ctx) {
   const r = await api(`/artist/${encodeURIComponent(artist)}/track/${encodeURIComponent(track)}?tz=${tzOffset()}`);
   const mine = r.stats.mine;
   ctx.render(html`
-    <div class="profile-head entity">${art(r.albums[0]?.name || r.artist.name)}
+    <div class="profile-head entity">${trackArt(r.artist.name, r.track.title, { large: true })}
       <div><div class="muted small">Track</div><h1>${r.track.title}</h1>
         <div class="muted">by <a href="${artistUrl(r.artist.name)}">${r.artist.name}</a>${r.albums[0] ? html` · from <a href="${albumUrl(r.artist.name, r.albums[0].name)}">${r.albums[0].name}</a>` : ''}
           ${r.track.durationMs ? ` · ${Math.floor(r.track.durationMs / 60000)}:${String(Math.round(r.track.durationMs / 1000) % 60).padStart(2, '0')}` : ''}</div>
@@ -467,7 +468,7 @@ export async function trackPage(ctx) {
       </div>
       <div>
         <section class="card"><h2>Top listeners</h2>${listenersList(r.topListeners)}</section>
-        ${r.albums.length ? html`<section class="card"><h2>Appears on</h2><ul class="list">${r.albums.map((al) => html`<li>${art(al.name)}<div class="main"><a class="title" href="${albumUrl(r.artist.name, al.name)}">${al.name}</a></div></li>`)}</ul></section>` : ''}
+        ${r.albums.length ? html`<section class="card"><h2>Appears on</h2><ul class="list">${r.albums.map((al) => html`<li>${albumArt(r.artist.name, al.name)}<div class="main"><a class="title" href="${albumUrl(r.artist.name, al.name)}">${al.name}</a></div></li>`)}</ul></section>` : ''}
       </div>
     </div>`);
   ctx.el.onclick = async (e) => {
@@ -488,7 +489,7 @@ export async function albumPage(ctx) {
   const r = await api(`/artist/${encodeURIComponent(artist)}/album/${encodeURIComponent(album)}`);
   const max = r.tracks[0]?.plays || 1;
   ctx.render(html`
-    <div class="profile-head entity">${art(r.album.title, { size: 160 })}
+    <div class="profile-head entity">${albumArt(r.artist.name, r.album.title, { size: 160, large: true })}
       <div><div class="muted small">Album</div><h1>${r.album.title}</h1><div class="muted">by <a href="${artistUrl(r.artist.name)}">${r.artist.name}</a></div>
         <div class="metrics">${statMetric('Listeners', fmt(r.stats.listeners))}${statMetric('Scrobbles', fmt(r.stats.plays))}${r.stats.mine ? statMetric('Your scrobbles', fmt(r.stats.mine.plays)) : ''}</div></div></div>
     <div class="grid-2">
@@ -503,7 +504,7 @@ export async function tagPage(ctx) {
   const [tag] = ctx.params;
   const r = await api(`/tag/${encodeURIComponent(tag)}`);
   ctx.render(html`<h1>Tag: ${tag}</h1><section class="card"><h2>Artists tagged “${tag}”</h2>
-    ${r.artists.length ? html`<ul class="list">${r.artists.map((a) => html`<li>${art(a.name, { round: true })}<div class="main"><a class="title" href="${artistUrl(a.name)}">${a.name}</a></div><span class="meta">${fmt(a.taggers)} ${a.taggers === 1 ? 'person' : 'people'} · ${fmt(a.plays)} plays</span></li>`)}</ul>` : html`<p class="muted">No artists have this tag.</p>`}</section>`);
+    ${r.artists.length ? html`<ul class="list">${r.artists.map((a) => html`<li>${artistArt(a.name)}<div class="main"><a class="title" href="${artistUrl(a.name)}">${a.name}</a></div><span class="meta">${fmt(a.taggers)} ${a.taggers === 1 ? 'person' : 'people'} · ${fmt(a.plays)} plays</span></li>`)}</ul>` : html`<p class="muted">No artists have this tag.</p>`}</section>`);
 }
 
 /* =================== charts, search, scrobble =================== */
@@ -532,9 +533,9 @@ export async function searchPage(ctx) {
   ctx.render(html`<h1>Results for “${q}”</h1>
     ${none ? html`<p class="muted">Nothing found. Only music that someone here has scrobbled can be found.</p>` : ''}
     <div class="grid-2-even">
-      ${r.artists.length ? html`<section class="card"><h2>Artists</h2><ul class="list">${r.artists.map((a) => html`<li>${art(a.name, { round: true })}<div class="main"><a class="title" href="${artistUrl(a.name)}">${a.name}</a></div><span class="meta">${fmt(a.plays)} plays</span></li>`)}</ul></section>` : ''}
-      ${r.tracks.length ? html`<section class="card"><h2>Tracks</h2><ul class="list">${r.tracks.map((t) => html`<li>${art(t.artist)}<div class="main"><a class="title" href="${trackUrl(t.artist, t.name)}">${t.name}</a><div class="sub">${t.artist}</div></div><span class="meta">${fmt(t.plays)} plays</span></li>`)}</ul></section>` : ''}
-      ${r.albums.length ? html`<section class="card"><h2>Albums</h2><ul class="list">${r.albums.map((t) => html`<li>${art(t.name)}<div class="main"><a class="title" href="${albumUrl(t.artist, t.name)}">${t.name}</a><div class="sub">${t.artist}</div></div><span class="meta">${fmt(t.plays)} plays</span></li>`)}</ul></section>` : ''}
+      ${r.artists.length ? html`<section class="card"><h2>Artists</h2><ul class="list">${r.artists.map((a) => html`<li>${artistArt(a.name)}<div class="main"><a class="title" href="${artistUrl(a.name)}">${a.name}</a></div><span class="meta">${fmt(a.plays)} plays</span></li>`)}</ul></section>` : ''}
+      ${r.tracks.length ? html`<section class="card"><h2>Tracks</h2><ul class="list">${r.tracks.map((t) => html`<li>${trackArt(t.artist, t.name)}<div class="main"><a class="title" href="${trackUrl(t.artist, t.name)}">${t.name}</a><div class="sub">${t.artist}</div></div><span class="meta">${fmt(t.plays)} plays</span></li>`)}</ul></section>` : ''}
+      ${r.albums.length ? html`<section class="card"><h2>Albums</h2><ul class="list">${r.albums.map((t) => html`<li>${albumArt(t.artist, t.name)}<div class="main"><a class="title" href="${albumUrl(t.artist, t.name)}">${t.name}</a><div class="sub">${t.artist}</div></div><span class="meta">${fmt(t.plays)} plays</span></li>`)}</ul></section>` : ''}
       ${r.users.length ? html`<section class="card"><h2>People</h2>${listenersList(r.users.map((u) => ({ ...u, plays: 0 }))).toString().replace(/<span class="meta">0 plays<\/span>/g, '')}</section>` : ''}
     </div>`);
 }
