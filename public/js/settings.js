@@ -70,7 +70,7 @@ export async function settingsPage(ctx) {
         </section>
         <section class="card">
           <h2>Account</h2>
-          <div class="row"><button class="btn" id="logout">Log out</button></div>
+          <div class="row"><button class="btn" id="logout">Log out</button>${window.TrackFMApp ? html`<button class="btn" id="change-server">Change server</button>` : ''}</div>
           <h3 style="margin-top:1.4rem" class="error">Danger zone</h3>
           <div class="row"><button class="btn danger" id="clear-history">Delete all scrobbles</button><button class="btn danger" id="delete-account">Delete account</button></div>
         </section>
@@ -99,6 +99,7 @@ export async function settingsPage(ctx) {
     await api('/me/token', { method: 'POST' });
     settingsPage(ctx);
   };
+  if ($('#change-server')) $('#change-server').onclick = () => window.TrackFMApp.changeServer();
   $('#logout').onclick = async () => { await api('/logout', { method: 'POST' }); await refreshMe(); navigate('/'); };
   const withPassword = (question, path, after) => async () => {
     const password = prompt(`${question}\n\nThis cannot be undone. Enter your password to confirm:`);

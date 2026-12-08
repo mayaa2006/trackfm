@@ -18,6 +18,8 @@ A self-hosted music scrobbler and listening-stats app, in the spirit of Last.fm.
 - **Stats.** Totals, listening time, scrobbles over time, listening clock, days of the week, year by year, artists discovered and scrobble sources.
 - **Artist, album and track pages.** Listener and scrobble counts, your own history, top listeners, and "similar artists". Similar artists are learned from what people on this server play within half an hour of each other, so they work even with one user.
 - **Social.** Follow people, a feed of what they're playing, taste compatibility scores, server-wide charts, user tags on artists, and private profiles.
+- **Cover art and artist pictures.** These come from Spotify (if keys are set), Deezer, iTunes and MusicBrainz/Cover Art Archive. Only the image URLs are stored in SQLite; images load straight from those services.
+- **Android app.** A native app in [`android/`](android/README.md) that connects to your TrackFM server.
 - **Your data.** CSV/JSON export, delete all scrobbles, delete account.
 
 ## Running it
@@ -39,7 +41,9 @@ npm test
 | `DATABASE_FILE` | `data/trackfm.db` | SQLite database file. Back this file up. |
 | `ALLOW_SIGNUPS` | `true` | Set `false` to allow only the first account (a personal server). |
 | `MAX_UPLOAD_MB` | `500` | Per-file upload limit for imports. |
-| `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | — | Enable live Spotify scrobbling (see below). |
+| `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | — | Enable live Spotify scrobbling (see below). Also used as the first source for artwork. |
+| `ARTWORK` | on | Set `off` to stop looking up cover art from outside services. |
+| `ARTWORK_CONTACT` | — | Optional contact (email or URL) sent in the User-Agent to MusicBrainz, which asks clients to identify themselves. |
 
 ### Live Spotify scrobbling (optional)
 
@@ -74,13 +78,15 @@ src/
   import/run.js        import pipeline, undo
   routes/api.js        JSON API for the web UI
   routes/scrobbler-apis.js  Last.fm 2.0 + ListenBrainz compatible endpoints
+  artwork.js           cover art / artist picture lookup + cache
 public/                single-page web UI (no build step)
+android/               native Android app (WebView wrapper)
 test/                  node:test suite
 ```
 
 ## Limits and ideas for next steps
 
-- No real cover art or artist bios. The UI draws a generated gradient tile instead. Artwork could come from the Spotify or MusicBrainz/Cover Art Archive APIs.
+- No artist bios. Artwork matching is by name, so an obscure artist that shares a name with a better-known one can show the wrong picture. Lookups that find nothing are retried after a week.
 - Artist names are matched case-insensitively but not otherwise corrected. Spotify's export credits only the album artist, so featured artists aren't split out.
 - Listening-clock and per-day buckets use your browser's current UTC offset, so historical plays from across a daylight-saving change can shift by an hour.
 - Imports run inside the upload request. Very large exports (hundreds of thousands of plays) take some seconds, which is fine behind most proxies but could move to a background job.

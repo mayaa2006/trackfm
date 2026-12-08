@@ -1,0 +1,54 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'fm.track.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'fm.track.app'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    // A fixed, deliberately public debug key (password "android") is committed so that every
+    // build, from any machine, can be installed over the previous one. Fine for sideloading;
+    // use your own private key (below) for anything you distribute.
+    signingConfigs {
+        debug {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+
+    // Release builds are signed with a key you supply (see android/README.md);
+    // without one, use the debug build.
+    def ks = System.getenv('TRACKFM_KEYSTORE')
+    if (ks) {
+        signingConfigs {
+            release {
+                storeFile file(ks)
+                storePassword System.getenv('TRACKFM_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('TRACKFM_KEY_ALIAS') ?: 'trackfm'
+                keyPassword System.getenv('TRACKFM_KEY_PASSWORD') ?: System.getenv('TRACKFM_KEYSTORE_PASSWORD')
+            }
+        }
+        buildTypes.release.signingConfig signingConfigs.release
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

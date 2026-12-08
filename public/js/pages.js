@@ -312,7 +312,7 @@ async function userLibrary(ctx, { profile, head, enc, bindFollow }) {
   const r = await api(`/users/${enc}/recent?limit=50&page=${page}`);
   ctx.render(html`${head}<section class="card">
     <div class="card-head"><h2>${fmt(r.total)} scrobbles</h2>${profile.isMe ? html`<a class="btn small" href="/scrobble">+ Add scrobble</a>` : ''}</div>
-    <ul class="list">${page === 1 ? nowPlayingRow(r.nowPlaying) : ''}${groupByDay(r.items, { isMe: profile.isMe })}</ul>
+    <ul class="list lib">${page === 1 ? nowPlayingRow(r.nowPlaying) : ''}${groupByDay(r.items, { isMe: profile.isMe })}</ul>
     ${pager(page, r.total, r.limit)}</section>`);
   bindFollow();
   ctx.onPage = (p) => { const url = new URL(location.href); url.searchParams.set('page', p); navigate(url.pathname + url.search); };

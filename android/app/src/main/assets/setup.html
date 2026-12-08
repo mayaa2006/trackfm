@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrackFM</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; justify-content: center; padding: 1.5rem;
+    box-sizing: border-box; background: #121116; color: #ece9f1; font: 16px/1.5 system-ui, sans-serif; }
+  .mark { width: 64px; height: 64px; border-radius: 16px; display: grid; place-items: center; font-size: 1.6rem; color: #151319;
+    background: linear-gradient(135deg, #f2994a, #e2557a); margin-bottom: 1rem; }
+  h1 { margin: 0 0 .4rem; font-size: 1.8rem; }
+  p { color: #9a95a8; margin: 0 0 1.2rem; }
+  label { display: block; font-weight: 600; margin-bottom: .4rem; }
+  input { width: 100%; box-sizing: border-box; font: inherit; color: inherit; background: #23212b; border: 1px solid #2f2c38;
+    border-radius: 10px; padding: .8rem; }
+  input:focus { outline: 2px solid #f2994a; border-color: transparent; }
+  button { width: 100%; margin-top: 1rem; font: inherit; font-weight: 700; padding: .85rem; border-radius: 10px; border: 0;
+    background: #f2994a; color: #1a1208; }
+  .error { background: rgba(239, 95, 95, .12); border: 1px solid #ef5f5f; color: #ffb4b4; padding: .7rem .9rem; border-radius: 10px; margin-bottom: 1.2rem; font-size: .92rem; word-break: break-word; }
+  details { margin-top: 1.6rem; color: #9a95a8; font-size: .92rem; }
+  summary { cursor: pointer; color: #ece9f1; }
+  code { background: #23212b; padding: .1em .35em; border-radius: 4px; }
+</style>
+</head>
+<body>
+  <div class="mark">▶</div>
+  <h1>Connect to TrackFM</h1>
+  <p>Enter the address of your TrackFM server.</p>
+  <div class="error" id="error" hidden></div>
+  <form id="f">
+    <label for="url">Server address</label>
+    <input id="url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false"
+      placeholder="http://192.168.1.20:3000" required>
+    <button type="submit">Connect</button>
+  </form>
+  <details>
+    <summary>Where do I find this?</summary>
+    <p style="margin-top:.6rem">TrackFM runs as a server, on your computer or on a hosting service, and this app connects to it.</p>
+    <p><strong>On your computer:</strong> run <code>npm start</code> in the trackfm folder, then use your computer's local IP address and port 3000, e.g. <code>http://192.168.1.20:3000</code>. Your phone must be on the same Wi-Fi.</p>
+    <p><strong>Hosted:</strong> use its web address, e.g. <code>https://trackfm.example.com</code>.</p>
+  </details>
+  <script>
+    const q = new URLSearchParams(location.search);
+    const input = document.getElementById('url');
+    const saved = window.TrackFMApp ? TrackFMApp.getServer() : '';
+    input.value = q.get('server') || saved || '';
+    if (q.get('error')) {
+      const e = document.getElementById('error');
+      e.textContent = q.get('error') + '. Check the address, that the server is running, and that your phone can reach it.';
+      e.hidden = false;
+    }
+    // type=url rejects "192.168.1.20:3000"; let the app add http:// instead.
+    input.type = 'text';
+    document.getElementById('f').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      if (window.TrackFMApp) TrackFMApp.saveServer(input.value);
+    });
+  </script>
+</body>
+</html>

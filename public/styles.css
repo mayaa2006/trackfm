@@ -202,3 +202,38 @@ details summary { cursor: pointer; color: var(--muted); }
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.4rem; width: min(440px, 92vw); box-shadow: var(--shadow); }
 dialog::backdrop { background: rgba(0, 0, 0, .55); }
 #nav a.btn.primary, #nav a.btn.primary:hover { color: #1a1208; }
+
+/* ---------- phones: bottom tab bar, compact headers ---------- */
+@media (max-width: 600px) {
+  /* backdrop-filter would make the fixed tab bar position relative to the header */
+  .topbar { gap: .75rem; backdrop-filter: none; background: var(--bg); }
+  .search { display: block; flex: 1; max-width: none; }
+  .search input { padding: .4rem .6rem; }
+  .brand { font-size: 0; gap: 0; }            /* just the mark */
+  .brand-mark { font-size: .8rem; }
+  #nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; margin: 0;
+    justify-content: space-around; gap: 0;
+    background: rgba(18, 17, 22, .97); border-top: 1px solid var(--line);
+    padding: .35rem .25rem calc(.35rem + env(safe-area-inset-bottom));
+  }
+  #nav a { flex: 1; text-align: center; padding: .45rem .2rem; font-size: .82rem; border-radius: 8px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #nav a.active { background: var(--panel-2); color: var(--accent); }
+  #nav a.btn.primary { flex: 1; justify-content: center; }
+  main { padding-bottom: 5.5rem; }
+  #toast { bottom: 5rem; }
+  h1 { font-size: 1.6rem; }
+  .profile-head { gap: 1rem; }
+  .profile-head .art { width: 72px !important; height: 72px !important; font-size: 1.6rem !important; }
+  .profile-head .spacer { display: none; }
+  .profile-head .stack { text-align: left !important; width: 100%; }
+  .metrics { gap: 1.1rem; }
+  .metric .value { font-size: 1.1rem; }
+  .card { padding: 1rem; }
+  .cover-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .list li { gap: .6rem; }
+  .list [data-edit], .list [data-delete] { display: none; }
+  .list.lib [data-edit], .list.lib [data-delete] { display: inline-block; }
+  .bar-row .meta { font-size: .78rem; }
+}
