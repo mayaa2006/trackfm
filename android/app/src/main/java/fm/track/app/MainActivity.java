@@ -1,51 +1,37 @@
 package fm.track.app;
 
-import android.Manifest;
 import android.app.Activity;
-import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
-import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
-import android.graphics.Bitmap;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
-import android.os.Environment;
-import android.view.View;
 import android.view.WindowManager;
-import android.webkit.CookieManager;
-import android.webkit.JavascriptInterface;
-import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
-import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.ProgressBar;
-import android.widget.FrameLayout;
-import android.widget.Toast;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Collections;
 
 /**
- * TrackFM for Android: a native shell around your TrackFM server's web app.
- * On first launch it asks for the server address; after that it opens straight into the app.
+ * TrackFM for Android, standalone: the web UI is bundled in the APK and served from the
+ * made-up origin https://trackfm.local/. Its "server" (the same route code the Node server
+ * uses) runs inside the WebView and talks to the phone's own SQLite through NativeBridge.
+ * Nothing leaves the phone except artwork lookups (Deezer / iTunes).
  */
 public class MainActivity extends Activity {
-    private static final String PREFS = "trackfm";
-    private static final String KEY_SERVER = "server";
-    private static final String SETUP_URL = "file:///android_asset/setup.html";
+    static final String HOST = "trackfm.local";
+    private static final String HOME = "https://" + HOST + "/";
     private static final int REQ_FILES = 1;
-    private static final int REQ_STORAGE = 2;
 
     private WebView web;
-    private ProgressBar progress;
+    private Artwork artwork;
     private ValueCallback<Uri[]> fileCallback;
 
     @Override
@@ -55,37 +41,23 @@ public class MainActivity extends Activity {
         getWindow().setNavigationBarColor(0xFF121116);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF121116);
+        artwork = new Artwork(this);
         web = new WebView(this);
         web.setBackgroundColor(0xFF121116);
-        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
-        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        progress.setIndeterminate(false);
-        progress.setMax(100);
-        progress.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFFF2994A));
-        root.addView(progress, new FrameLayout.LayoutParams(-1, dp(3)));
-        setContentView(root);
+        setContentView(web);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
-        s.setDatabaseEnabled(true);
         s.setAllowFileAccess(false);
-        s.setAllowContentAccess(true);
+        s.setAllowContentAccess(false);
         s.setMediaPlaybackRequiresUserGesture(true);
-        s.setUserAgentString(s.getUserAgentString() + " TrackFMApp/" + BuildConfigHolder.VERSION);
-        CookieManager.getInstance().setAcceptCookie(true);
 
-        web.addJavascriptInterface(new Bridge(), "TrackFMApp");
+        web.addJavascriptInterface(new NativeBridge(this), "TrackFMNative");
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
-        web.setDownloadListener(this::download);
 
-        if (savedInstanceState != null && web.restoreState(savedInstanceState) != null) return;
-        String server = server();
-        if (server == null) web.loadUrl(SETUP_URL);
-        else web.loadUrl(server + "/");
+        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(HOME);
     }
 
     @Override
@@ -95,9 +67,10 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onPause() {
-        super.onPause();
-        CookieManager.getInstance().flush();
+    protected void onResume() {
+        super.onResume();
+        // Back from Settings (notification access) or a music app: let the page refresh itself.
+        if (web != null) web.evaluateJavascript("dispatchEvent(new Event('trackfm:resume'))", null);
     }
 
     @Override
@@ -106,129 +79,10 @@ public class MainActivity extends Activity {
         else super.onBackPressed();
     }
 
-    /* ---------------- server address ---------------- */
-
-    private SharedPreferences prefs() {
-        return getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-    }
-
-    private String server() {
-        return prefs().getString(KEY_SERVER, null);
-    }
-
-    static String normaliseServer(String input) {
-        if (input == null) return null;
-        String url = input.trim();
-        if (url.isEmpty()) return null;
-        if (!url.matches("(?i)^https?://.*")) url = "http://" + url;
-        while (url.endsWith("/")) url = url.substring(0, url.length() - 1);
-        Uri u = Uri.parse(url);
-        if (u.getHost() == null || u.getHost().isEmpty()) return null;
-        return url;
-    }
-
-    private boolean isOurs(Uri uri) {
-        String server = server();
-        if (server == null) return false;
-        Uri s = Uri.parse(server);
-        return s.getHost() != null && s.getHost().equalsIgnoreCase(uri.getHost()) && s.getPort() == uri.getPort();
-    }
-
-    private void showSetup(String error) {
-        String url = SETUP_URL;
-        if (error != null) url += "?error=" + Uri.encode(error) + "&server=" + Uri.encode(server() == null ? "" : server());
-        web.loadUrl(url);
-    }
-
-    /** Exposed to pages as window.TrackFMApp */
-    private class Bridge {
-        @JavascriptInterface
-        public String getServer() {
-            String s = server();
-            return s == null ? "" : s;
-        }
-
-        @JavascriptInterface
-        public void saveServer(String input) {
-            final String url = normaliseServer(input);
-            runOnUiThread(() -> {
-                if (url == null) {
-                    Toast.makeText(MainActivity.this, "That doesn't look like a web address", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                prefs().edit().putString(KEY_SERVER, url).apply();
-                web.clearHistory();
-                web.loadUrl(url + "/");
-            });
-        }
-
-        @JavascriptInterface
-        public void changeServer() {
-            runOnUiThread(() -> showSetup(null));
-        }
-    }
-
-    /* ---------------- navigation ---------------- */
-
-    private class Client extends WebViewClient {
-        @Override
-        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            Uri uri = request.getUrl();
-            String scheme = uri.getScheme() == null ? "" : uri.getScheme();
-            if (scheme.equals("file")) return false;
-            // Stay in the app for our own server and Spotify's login (used by "Connect Spotify").
-            if (isOurs(uri) || "accounts.spotify.com".equalsIgnoreCase(uri.getHost())) return false;
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, uri));
-            } catch (ActivityNotFoundException e) {
-                Toast.makeText(MainActivity.this, "No app can open this link", Toast.LENGTH_SHORT).show();
-            }
-            return true;
-        }
-
-        @Override
-        public void onPageStarted(WebView view, String url, Bitmap favicon) {
-            progress.setVisibility(View.VISIBLE);
-        }
-
-        @Override
-        public void onPageFinished(WebView view, String url) {
-            progress.setVisibility(View.GONE);
-            CookieManager.getInstance().flush();
-        }
-
-        @Override
-        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-            if (!request.isForMainFrame()) return;
-            String url = request.getUrl().toString();
-            if (url.startsWith("file:")) return;
-            showSetup("Couldn't reach " + url + " (" + error.getDescription() + ")");
-        }
-    }
-
-    private class Chrome extends WebChromeClient {
-        @Override
-        public void onProgressChanged(WebView view, int newProgress) {
-            progress.setProgress(newProgress);
-        }
-
-        @Override
-        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-            if (fileCallback != null) fileCallback.onReceiveValue(null);
-            fileCallback = callback;
-            Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
-            pick.addCategory(Intent.CATEGORY_OPENABLE);
-            pick.setType("*/*");
-            pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
-            try {
-                startActivityForResult(Intent.createChooser(pick, "Choose your Spotify data"), REQ_FILES);
-            } catch (ActivityNotFoundException e) {
-                fileCallback = null;
-                Toast.makeText(MainActivity.this, "No file picker available", Toast.LENGTH_SHORT).show();
-                return false;
-            }
-            return true;
-        }
+    @Override
+    protected void onDestroy() {
+        if (web != null) web.destroy();
+        super.onDestroy();
     }
 
     @Override
@@ -237,43 +91,90 @@ public class MainActivity extends Activity {
         if (requestCode != REQ_FILES || fileCallback == null) return;
         Uri[] result = null;
         if (resultCode == RESULT_OK && data != null) {
-            List<Uri> uris = new ArrayList<>();
             ClipData clip = data.getClipData();
-            if (clip != null) for (int i = 0; i < clip.getItemCount(); i++) uris.add(clip.getItemAt(i).getUri());
-            else if (data.getData() != null) uris.add(data.getData());
-            result = uris.toArray(new Uri[0]);
+            if (clip != null) {
+                result = new Uri[clip.getItemCount()];
+                for (int i = 0; i < clip.getItemCount(); i++) result[i] = clip.getItemAt(i).getUri();
+            } else if (data.getData() != null) {
+                result = new Uri[]{data.getData()};
+            }
         }
         fileCallback.onReceiveValue(result);
         fileCallback = null;
     }
 
-    /* ---------------- downloads (CSV / JSON export) ---------------- */
-
-    private void download(String url, String userAgent, String contentDisposition, String mimeType, long length) {
-        if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_STORAGE);
-            Toast.makeText(this, "Allow storage access, then tap export again", Toast.LENGTH_LONG).show();
-            return;
+    private class Client extends WebViewClient {
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            Uri uri = request.getUrl();
+            if (HOST.equals(uri.getHost())) return false;
+            try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (ActivityNotFoundException ignored) { }
+            return true;
         }
-        String name = URLUtil.guessFileName(url, contentDisposition, mimeType);
-        DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
-        String cookies = CookieManager.getInstance().getCookie(url);
-        if (cookies != null) req.addRequestHeader("Cookie", cookies);
-        req.addRequestHeader("User-Agent", userAgent);
-        req.setMimeType(mimeType);
-        req.setTitle(name);
-        req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-        req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
-        ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(req);
-        Toast.makeText(this, "Downloading " + name + "…", Toast.LENGTH_SHORT).show();
+
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            Uri uri = request.getUrl();
+            if (!HOST.equals(uri.getHost())) return null; // artwork images from CDNs etc. load normally
+            String path = uri.getPath() == null ? "/" : uri.getPath();
+            if (path.startsWith("/api/art/")) return artwork.serve(uri);
+            return asset(path);
+        }
     }
 
-    private int dp(int v) {
-        return Math.round(v * getResources().getDisplayMetrics().density);
+    /** Serves assets/web/…; any unknown path is a client-side route, so it gets index.html. */
+    private WebResourceResponse asset(String path) {
+        String rel = path.replaceFirst("^/+", "");
+        if (rel.isEmpty() || rel.contains("..")) rel = "index.html";
+        InputStream in;
+        try {
+            in = getAssets().open("web/" + rel);
+        } catch (IOException e) {
+            if (rel.contains(".") && !rel.endsWith(".html")) return missing();
+            rel = "index.html";
+            try { in = getAssets().open("web/index.html"); } catch (IOException e2) { return missing(); }
+        }
+        WebResourceResponse r = new WebResourceResponse(mime(rel), "utf-8", in);
+        r.setResponseHeaders(Collections.singletonMap("Cache-Control", "no-cache"));
+        return r;
     }
 
-    /** Version string for the User-Agent without depending on generated BuildConfig. */
-    private static final class BuildConfigHolder {
-        static final String VERSION = "0.1.0";
+    private static WebResourceResponse missing() {
+        return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
+                Collections.emptyMap(), new java.io.ByteArrayInputStream(new byte[0]));
+    }
+
+    static String mime(String name) {
+        String n = name.toLowerCase(java.util.Locale.ROOT);
+        if (n.endsWith(".html")) return "text/html";
+        if (n.endsWith(".js") || n.endsWith(".mjs")) return "text/javascript";
+        if (n.endsWith(".css")) return "text/css";
+        if (n.endsWith(".svg")) return "image/svg+xml";
+        if (n.endsWith(".png")) return "image/png";
+        if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
+        if (n.endsWith(".webp")) return "image/webp";
+        if (n.endsWith(".json") || n.endsWith(".webmanifest")) return "application/json";
+        if (n.endsWith(".ico")) return "image/x-icon";
+        if (n.endsWith(".woff2")) return "font/woff2";
+        return "application/octet-stream";
+    }
+
+    private class Chrome extends WebChromeClient {
+        @Override
+        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+            if (fileCallback != null) fileCallback.onReceiveValue(null);
+            fileCallback = callback;
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+            try {
+                startActivityForResult(Intent.createChooser(i, "Choose your Spotify data"), REQ_FILES);
+            } catch (ActivityNotFoundException e) {
+                fileCallback = null;
+                return false;
+            }
+            return true;
+        }
     }
 }

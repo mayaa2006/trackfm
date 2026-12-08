@@ -1,4 +1,4 @@
-import { api, html, fmt, dateStr, toast, userUrl } from './ui.js';
+import { api, html, fmt, dateStr, toast, userUrl, isLocal } from './ui.js';
 import { state, navigate } from './main.js';
 
 export async function importPage(ctx) {
@@ -15,7 +15,7 @@ export async function importPage(ctx) {
               <input type="file" name="files" multiple accept=".json,.zip,application/json,application/zip">
               <div style="font-size:2rem">📦</div>
               <strong>Drop your Spotify .zip or JSON files here</strong>
-              <div class="muted small">or click to choose. You can upload the whole my_spotify_data.zip — we only read the streaming history files inside.</div>
+              <div class="muted small">or ${isLocal() ? 'tap' : 'click'} to choose. You can pick the whole my_spotify_data.zip — only the streaming history files inside are read. TrackFM JSON backups can be imported here too.</div>
               <div id="chosen" class="small" style="margin-top:.6rem"></div>
             </label>
             <details style="margin:1rem 0">
@@ -81,6 +81,7 @@ export async function importPage(ctx) {
     const bar = ctx.el.querySelector('#progress');
     const text = ctx.el.querySelector('#progress-text');
     wrap.classList.remove('hidden');
+    if (isLocal()) return runLocalImport(ctx, fd, { btn, wrap, bar, text });
     // XHR rather than fetch, for upload progress.
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/import/spotify');
@@ -110,6 +111,30 @@ export async function importPage(ctx) {
     toast('Import undone');
     importPage(ctx);
   };
+}
+
+/** Phone app: the import runs on the phone; progress comes from trackfm:import-progress events. */
+async function runLocalImport(ctx, fd, { btn, wrap, bar, text }) {
+  text.textContent = 'Reading your files…';
+  bar.style.width = '2%';
+  const onProgress = (e) => {
+    const { done, total } = e.detail;
+    bar.style.width = `${Math.max(2, (done / total) * 100)}%`;
+    text.textContent = `Importing… ${fmt(done)} of ${fmt(total)} plays`;
+  };
+  window.addEventListener('trackfm:import-progress', onProgress);
+  try {
+    const data = await api('/import/spotify', { method: 'POST', body: fd });
+    showResult(ctx, data);
+    const r = await api('/imports');
+    ctx.el.querySelector('#previous').innerHTML = previousImports(r.items).toString();
+  } catch (err) {
+    ctx.el.querySelector('#result').innerHTML = html`<p class="error">${err.message}</p>`.toString();
+  } finally {
+    window.removeEventListener('trackfm:import-progress', onProgress);
+    wrap.classList.add('hidden');
+    btn.disabled = false;
+  }
 }
 
 function showResult(ctx, r) {

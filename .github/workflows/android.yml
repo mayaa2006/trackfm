@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    paths: ['android/**', '.github/workflows/android.yml']
+    paths: ['android/**', 'public/**', 'src/**', 'mobile/**', 'scripts/build-mobile.mjs', 'package*.json', '.github/workflows/android.yml']
   workflow_dispatch:
 
 jobs:
@@ -10,6 +10,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Bundle the web app into the APK
+        run: npm run build:mobile
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -19,7 +26,7 @@ jobs:
           gradle-version: '8.14.3'
       - name: Build APK
         working-directory: android
-        run: gradle assembleDebug --no-daemon
+        run: gradle testDebugUnitTest assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: trackfm-apk

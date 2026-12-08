@@ -7,7 +7,7 @@ import {
 } from '../auth.js';
 import { insertScrobble, resolveTrack, cleanName } from '../scrobbles.js';
 import * as S from '../stats.js';
-import { importSpotifyHistory, deleteImport, parseImportOptions } from '../import/run.js';
+import { importSpotifyHistory, importSpotifyHistoryAsync, deleteImport, parseImportOptions } from '../import/run.js';
 
 const wrap = (fn) => (req, res, next) => {
   try {
@@ -57,7 +57,7 @@ export function apiRouter(db, config, spotify, artwork) {
   r.post('/logout', (req, res) => { endSession(db, req, res); res.json({ ok: true }); });
 
   r.get('/me', (req, res) => {
-    const base = { config: { spotifyLive: spotify.enabled, allowSignups: config.allowSignups, publicUrl: config.publicUrl } };
+    const base = { config: { spotifyLive: spotify.enabled, allowSignups: config.allowSignups, publicUrl: config.publicUrl, local: !!config.local } };
     if (!req.user) return res.json({ user: null, ...base });
     const link = db.prepare('SELECT display_name, last_played_ms, last_error, created_at FROM spotify_links WHERE user_id = ?').get(req.user.id);
     res.json({
@@ -375,10 +375,13 @@ export function apiRouter(db, config, spotify, artwork) {
 
   /* ---------------- Spotify data import ---------------- */
 
-  r.post('/import/spotify', requireUser, upload.array('files'), wrap((req, res) => {
+  r.post('/import/spotify', requireUser, upload.array('files'), wrap(async (req, res) => {
     if (!req.files?.length) return res.status(400).json({ error: 'Choose at least one file to upload.' });
     const files = req.files.map((f) => ({ name: f.originalname, buffer: f.buffer }));
-    const result = importSpotifyHistory(db, req.user.id, files, parseImportOptions(req.body));
+    const options = parseImportOptions(req.body);
+    const result = config.asyncImport
+      ? await importSpotifyHistoryAsync(db, req.user.id, files, options, { onProgress: config.onImportProgress })
+      : importSpotifyHistory(db, req.user.id, files, options);
     res.json(result);
   }));
 

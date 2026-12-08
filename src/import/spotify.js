@@ -42,6 +42,16 @@ function isHistoryFilename(name) {
 export function normaliseEntry(e) {
   if (!e || typeof e !== 'object') return { skip: 'invalid' };
 
+  // TrackFM's own JSON export ({ ts (unix seconds, start), artist, track, album, ms_played, source })
+  if (typeof e.ts === 'number' && typeof e.artist === 'string' && typeof e.track === 'string') {
+    return {
+      play: {
+        artist: e.artist, track: e.track, album: e.album || null, ts: e.ts,
+        msPlayed: e.ms_played ?? null, spotifyUri: null, skipped: false, source: e.source || 'trackfm-import',
+      },
+    };
+  }
+
   // Extended streaming history
   if ('ts' in e && ('ms_played' in e || 'master_metadata_track_name' in e)) {
     const track = e.master_metadata_track_name;

@@ -22,13 +22,14 @@ export function parseImportOptions(body = {}) {
 }
 
 /**
- * Import uploaded Spotify history files for a user.
- * files: [{ name, buffer }] — .json files or the .zip Spotify emails you.
+ * The import itself, as a generator that pauses after each chunk with progress
+ * ({ done, total }) and finally returns the summary. Shared by the sync (server) and
+ * async (phone app, which must keep its UI responsive) entry points below.
  */
-export function importSpotifyHistory(db, userId, files, options = DEFAULT_IMPORT_OPTIONS) {
+function* importSteps(db, userId, files, options, chunkSize) {
   const jsonFiles = expandUploads(files);
   if (jsonFiles.length === 0) {
-    throw Object.assign(new Error('No Spotify streaming history files found. Upload the Streaming_History_Audio_*.json / StreamingHistory_music_*.json files, or the whole .zip.'), { status: 400 });
+    throw Object.assign(new Error('No streaming history files found. Upload the Streaming_History_Audio_*.json / StreamingHistory_music_*.json files, the whole Spotify .zip, or a TrackFM JSON export.'), { status: 400 });
   }
   const { entries, files: fileSummary } = parseHistoryFiles(jsonFiles);
 
@@ -52,11 +53,10 @@ export function importSpotifyHistory(db, userId, files, options = DEFAULT_IMPORT
     VALUES (?, 'spotify', ?, ?, ?)`).run(userId, JSON.stringify(fileSummary), now(), JSON.stringify(options)).lastInsertRowid);
 
   // Commit in chunks so one huge import doesn't hold one giant transaction.
-  const CHUNK = 5000;
-  for (let i = 0; i < plays.length; i += CHUNK) {
+  for (let i = 0; i < plays.length; i += chunkSize) {
     transaction(db, () => {
-      for (const play of plays.slice(i, i + CHUNK)) {
-        const result = insertScrobble(db, userId, { ...play, source: 'spotify-import', importId }, { dedupeWindow: options.dedupeWindow });
+      for (const play of plays.slice(i, i + chunkSize)) {
+        const result = insertScrobble(db, userId, { ...play, source: play.source || 'spotify-import', importId }, { dedupeWindow: options.dedupeWindow });
         if (result === 'inserted') {
           stats.imported++;
           if (stats.first_ts == null || play.ts < stats.first_ts) stats.first_ts = play.ts;
@@ -66,6 +66,7 @@ export function importSpotifyHistory(db, userId, files, options = DEFAULT_IMPORT
         }
       }
     });
+    yield { done: Math.min(plays.length, i + chunkSize), total: plays.length };
   }
 
   db.prepare(`UPDATE imports SET entries = ?, imported = ?, skipped_short = ?, skipped_podcast = ?,
@@ -74,6 +75,29 @@ export function importSpotifyHistory(db, userId, files, options = DEFAULT_IMPORT
       stats.skipped_invalid, stats.first_ts, stats.last_ts, importId);
 
   return { id: importId, files: fileSummary, ...stats };
+}
+
+/**
+ * Import uploaded Spotify history files for a user.
+ * files: [{ name, buffer }] — .json files or the .zip Spotify emails you.
+ */
+export function importSpotifyHistory(db, userId, files, options = DEFAULT_IMPORT_OPTIONS) {
+  const it = importSteps(db, userId, files, options, 5000);
+  for (;;) {
+    const step = it.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** Same, but yields to the event loop between chunks and reports progress. */
+export async function importSpotifyHistoryAsync(db, userId, files, options = DEFAULT_IMPORT_OPTIONS, { onProgress, chunkSize = 1000 } = {}) {
+  const it = importSteps(db, userId, files, options, chunkSize);
+  for (;;) {
+    const step = it.next();
+    if (step.done) return step.value;
+    onProgress?.(step.value);
+    await new Promise((r) => setTimeout(r, 0));
+  }
 }
 
 /** Undo an import: delete exactly the scrobbles it created. */

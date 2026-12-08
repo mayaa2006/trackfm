@@ -237,3 +237,9 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
   .list.lib [data-edit], .list.lib [data-delete] { display: inline-block; }
   .bar-row .meta { font-size: .78rem; }
 }
+
+/* Long unbroken text (file names, URLs) must wrap, or phones widen the whole layout
+   and the fixed tab bar slides off-screen. */
+table.simple td { overflow-wrap: anywhere; }
+code { overflow-wrap: anywhere; }
+html, body { overflow-x: hidden; }

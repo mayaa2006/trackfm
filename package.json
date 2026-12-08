@@ -11,11 +11,16 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning src/server.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch src/server.js",
-    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "build:mobile": "node --disable-warning=ExperimentalWarning scripts/build-mobile.mjs",
+    "preview:phone": "node --disable-warning=ExperimentalWarning scripts/phone-preview.mjs"
   },
   "dependencies": {
     "express": "^5.3.0",
     "fflate": "^0.8.4",
     "multer": "^2.5.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

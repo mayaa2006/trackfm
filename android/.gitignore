@@ -6,3 +6,5 @@ local.properties
 *.keystore
 !app/debug.keystore
 *.apk
+app/src/main/assets/web/
+app/src/main/assets/schema.sql

@@ -28,13 +28,14 @@ const same = (a, b) => {
   return !!x && !!y && (x === y || (x.length > 3 && y.length > 3 && (x.includes(y) || y.includes(x))));
 };
 
+export const ARTWORK_SCHEMA = `CREATE TABLE IF NOT EXISTS artwork (
+  kind TEXT NOT NULL, key TEXT NOT NULL, small TEXT, large TEXT, source TEXT,
+  fetched_at INTEGER NOT NULL, PRIMARY KEY (kind, key));`;
+
 export function createArtwork(db, config, fetchImpl = globalThis.fetch) {
-  db.exec(`CREATE TABLE IF NOT EXISTS artwork (
-    kind TEXT NOT NULL, key TEXT NOT NULL, small TEXT, large TEXT, source TEXT,
-    fetched_at INTEGER NOT NULL, PRIMARY KEY (kind, key))`);
+  db.exec(ARTWORK_SCHEMA);
   const getRow = db.prepare('SELECT * FROM artwork WHERE kind = ? AND key = ?');
-  const putRow = db.prepare(`INSERT INTO artwork (kind, key, small, large, source, fetched_at) VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(kind, key) DO UPDATE SET small = excluded.small, large = excluded.large, source = excluded.source, fetched_at = excluded.fetched_at`);
+  const putRow = db.prepare('INSERT OR REPLACE INTO artwork (kind, key, small, large, source, fetched_at) VALUES (?, ?, ?, ?, ?, ?)');
   const enabled = config.artwork !== false;
   // MusicBrainz asks clients to identify themselves; admins can add a contact via ARTWORK_CONTACT.
   const UA = config.artworkContact ? `TrackFM/0.1 ( ${config.artworkContact} )` : UA_BASE;

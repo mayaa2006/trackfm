@@ -22,7 +22,15 @@ export function html(strings, ...vals) {
 
 /* ---------- API ---------- */
 
+/** True inside the Android app, where the API runs on the phone instead of a server. */
+export const isLocal = () => !!window.TrackFMLocal;
+
 export async function api(path, { method = 'GET', body } = {}) {
+  if (window.TrackFMLocal) {
+    const r = await window.TrackFMLocal.api(path, { method, body });
+    if (r.status >= 400) throw Object.assign(new Error(r.data?.error || `Request failed (${r.status})`), { status: r.status, data: r.data });
+    return r.data;
+  }
   const opts = { method, headers: {} };
   if (body instanceof FormData) opts.body = body;
   else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers['content-type'] = 'application/json'; }

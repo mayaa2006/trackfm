@@ -1,7 +1,8 @@
-import { api, html, userUrl } from './ui.js';
+import { api, html, userUrl, isLocal } from './ui.js';
 import * as P from './pages.js';
 import { settingsPage, authorizePage } from './settings.js';
 import { importPage } from './import.js';
+import { localSettingsPage, localSetupPage } from './local.js';
 
 export const state = { me: null, apiToken: null, spotify: null, config: {} };
 
@@ -16,6 +17,18 @@ export async function refreshMe() {
 
 function renderNav() {
   const nav = document.getElementById('nav');
+  if (isLocal()) {
+    nav.innerHTML = state.me
+      ? html`<a href="/" data-nav="home">Home</a>
+        <a href="${userUrl(state.me.username)}" data-nav="me">Profile</a>
+        <a href="${userUrl(state.me.username, 'stats')}" data-nav="stats">Stats</a>
+        <a href="/import" data-nav="import">Import</a>
+        <a href="/settings" data-nav="settings">Settings</a>`.toString()
+      : '';
+    document.querySelector('#search-form input').placeholder = 'Search your artists, tracks and albums';
+    markActive();
+    return;
+  }
   nav.innerHTML = state.me
     ? html`<a href="/" data-nav="home">Home</a>
         <a href="/charts" data-nav="charts">Charts</a>
@@ -25,6 +38,11 @@ function renderNav() {
     : html`<a href="/charts" data-nav="charts">Charts</a>
         <a href="/login" data-nav="login">Log in</a>
         <a href="/register" class="btn primary small">Sign up</a>`.toString();
+  markActive();
+}
+
+function markActive() {
+  document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === location.pathname));
 }
 
 const routes = [
@@ -35,7 +53,7 @@ const routes = [
   [/^\/charts$/, P.chartsPage],
   [/^\/search$/, P.searchPage],
   [/^\/import$/, importPage],
-  [/^\/settings$/, settingsPage],
+  [/^\/settings$/, (ctx) => (isLocal() ? localSettingsPage(ctx) : settingsPage(ctx))],
   [/^\/scrobble$/, P.scrobblePage],
   [/^\/tag\/([^/]+)$/, P.tagPage],
   [/^\/user\/([^/]+)(?:\/([a-z]+))?$/, P.userPage],
@@ -49,7 +67,9 @@ export async function route() {
   const seq = ++renderSeq;
   const url = new URL(location.href);
   const el = document.getElementById('app');
-  for (const [re, page] of routes) {
+  // Phone app, first run: pick a name before anything else.
+  const table = isLocal() && !state.me ? [[/.*/, localSetupPage]] : routes;
+  for (const [re, page] of table) {
     const m = re.exec(url.pathname);
     if (!m) continue;
     const params = m.slice(1).map((p) => (p == null ? p : decodeURIComponent(p)));
@@ -63,7 +83,7 @@ export async function route() {
       stale: () => seq !== renderSeq,
     };
     el.onclick = el.onchange = el.onsubmit = null;
-    document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === url.pathname));
+    markActive();
     try {
       await page(ctx);
     } catch (err) {
@@ -91,6 +111,8 @@ document.addEventListener('click', (e) => {
   navigate(href);
 });
 window.addEventListener('popstate', route);
+// The Android app fires this when it comes back to the foreground; plays may have been scrobbled meanwhile.
+window.addEventListener('trackfm:resume', () => { if (!document.querySelector('dialog[open]') && !document.querySelector('#import-btn[disabled]')) route(); });
 
 document.getElementById('search-form').addEventListener('submit', (e) => {
   e.preventDefault();

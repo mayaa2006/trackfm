@@ -19,7 +19,7 @@ A self-hosted music scrobbler and listening-stats app, in the spirit of Last.fm.
 - **Artist, album and track pages.** Listener and scrobble counts, your own history, top listeners, and "similar artists". Similar artists are learned from what people on this server play within half an hour of each other, so they work even with one user.
 - **Social.** Follow people, a feed of what they're playing, taste compatibility scores, server-wide charts, user tags on artists, and private profiles.
 - **Cover art and artist pictures.** These come from Spotify (if keys are set), Deezer, iTunes and MusicBrainz/Cover Art Archive. Only the image URLs are stored in SQLite; images load straight from those services.
-- **Android app.** A native app in [`android/`](android/README.md) that connects to your TrackFM server.
+- **Android app.** A standalone app in [`android/`](android/README.md): everything runs and is stored on the phone, no server needed, and it scrobbles what your music apps play automatically.
 - **Your data.** CSV/JSON export, delete all scrobbles, delete account.
 
 ## Running it
@@ -80,7 +80,8 @@ src/
   routes/scrobbler-apis.js  Last.fm 2.0 + ListenBrainz compatible endpoints
   artwork.js           cover art / artist picture lookup + cache
 public/                single-page web UI (no build step)
-android/               native Android app (WebView wrapper)
+android/               standalone Android app (bundled web UI, SQLite, phone scrobbler)
+mobile/                shims that run the server's routes inside the app
 test/                  node:test suite
 ```
 

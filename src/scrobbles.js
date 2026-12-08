@@ -25,12 +25,15 @@ function stmts(db) {
     insert: db.prepare(`INSERT OR IGNORE INTO scrobbles
       (user_id, track_id, artist_id, album_id, ts, ms_played, source, import_id, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`),
-    setNowPlaying: db.prepare(`INSERT INTO now_playing (user_id, track_id, album_id, started_at, expires_at)
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(user_id) DO UPDATE SET track_id = excluded.track_id, album_id = excluded.album_id,
-        started_at = excluded.started_at, expires_at = excluded.expires_at`),
+    // INSERT OR REPLACE rather than an upsert: works on SQLite < 3.24 (older Android versions).
+    setNowPlaying: db.prepare(`INSERT OR REPLACE INTO now_playing (user_id, track_id, album_id, started_at, expires_at)
+      VALUES (?, ?, ?, ?, ?)`),
     clearNowPlayingFor: db.prepare('DELETE FROM now_playing WHERE user_id = ? AND track_id = ?'),
   };
+  // Catalog ids never change once created, so cache lookups. Big imports then cost ~2 queries per play.
+  s.artistIds = new Map();
+  s.albumIds = new Map();
+  s.trackRows = new Map();
   stmtCache.set(db, s);
   return s;
 }
@@ -39,9 +42,12 @@ export function getOrCreateArtist(db, name) {
   const s = stmts(db);
   const clean = cleanName(name);
   const lower = clean.toLowerCase();
+  let id = s.artistIds.get(lower);
+  if (id) return id;
   const row = s.findArtist.get(lower);
-  if (row) return row.id;
-  return Number(s.addArtist.run(clean, lower).lastInsertRowid);
+  id = row ? row.id : Number(s.addArtist.run(clean, lower).lastInsertRowid);
+  s.artistIds.set(lower, id);
+  return id;
 }
 
 export function getOrCreateAlbum(db, artistId, title) {
@@ -49,23 +55,36 @@ export function getOrCreateAlbum(db, artistId, title) {
   if (!clean) return null;
   const s = stmts(db);
   const lower = clean.toLowerCase();
+  const key = `${artistId}\u0000${lower}`;
+  let id = s.albumIds.get(key);
+  if (id) return id;
   const row = s.findAlbum.get(artistId, lower);
-  if (row) return row.id;
-  return Number(s.addAlbum.run(artistId, clean, lower).lastInsertRowid);
+  id = row ? row.id : Number(s.addAlbum.run(artistId, clean, lower).lastInsertRowid);
+  s.albumIds.set(key, id);
+  return id;
 }
 
 export function getOrCreateTrack(db, artistId, title, { durationMs = null, spotifyUri = null } = {}) {
   const s = stmts(db);
   const clean = cleanName(title);
   const lower = clean.toLowerCase();
-  const row = s.findTrack.get(artistId, lower);
-  if (row) {
-    if ((durationMs && !row.duration_ms) || (spotifyUri && !row.spotify_uri)) {
-      s.updTrack.run(durationMs || null, spotifyUri || null, row.id);
+  const key = `${artistId}\u0000${lower}`;
+  let row = s.trackRows.get(key);
+  if (!row) {
+    row = s.findTrack.get(artistId, lower);
+    if (!row) {
+      const id = Number(s.addTrack.run(artistId, clean, lower, durationMs || null, spotifyUri || null).lastInsertRowid);
+      row = { id, duration_ms: durationMs || null, spotify_uri: spotifyUri || null };
     }
-    return row.id;
+    row = { id: row.id, duration_ms: row.duration_ms, spotify_uri: row.spotify_uri };
+    s.trackRows.set(key, row);
   }
-  return Number(s.addTrack.run(artistId, clean, lower, durationMs || null, spotifyUri || null).lastInsertRowid);
+  if ((durationMs && !row.duration_ms) || (spotifyUri && !row.spotify_uri)) {
+    s.updTrack.run(durationMs || null, spotifyUri || null, row.id);
+    row.duration_ms = row.duration_ms || durationMs || null;
+    row.spotify_uri = row.spotify_uri || spotifyUri || null;
+  }
+  return row.id;
 }
 
 /** Resolve artist/track/album names to catalog ids, creating rows as needed. */

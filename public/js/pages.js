@@ -1,5 +1,5 @@
 import {
-  artistArt, albumArt, trackArt,
+  isLocal, artistArt, albumArt, trackArt,
   api, html, raw, fmt, ago, dateStr, timeStr, dayKey, duration, tzOffset, art, toast,
   userUrl, artistUrl, trackUrl, albumUrl, tagUrl, periodSelect, periodLabel, pager,
 } from './ui.js';
@@ -146,7 +146,7 @@ export async function homePage(ctx) {
       <p>Your library is empty. Two ways to fill it:</p>
       <div class="feature-list" style="margin:0">
         <div class="card"><h3>Import your Spotify history</h3><p class="muted">Bring in every play from your Spotify data export — years of listening, in one go.</p><a class="btn primary" href="/import">Import Spotify data</a></div>
-        <div class="card"><h3>Start scrobbling</h3><p class="muted">Connect a scrobbler app or Spotify so new plays are recorded automatically.</p><a class="btn" href="/settings#scrobbling">Set up scrobbling</a></div>
+        <div class="card"><h3>Start scrobbling</h3><p class="muted">${isLocal() ? 'Let TrackFM record what you play in Spotify, YouTube Music and other apps on this phone.' : 'Connect a scrobbler app or Spotify so new plays are recorded automatically.'}</p><a class="btn" href="/settings#scrobbling">Set up scrobbling</a></div>
       </div>
     </div>` : ''}
     <div class="grid-2">
@@ -166,7 +166,14 @@ export async function homePage(ctx) {
           <div class="card-head"><h2>This week's artists</h2><a class="small muted" href="${userUrl(me, 'artists')}">More →</a></div>
           ${rankedList(week.items, 'artists', { user: true })}
         </section>
-        <section class="card">
+        ${isLocal() ? phoneScrobblingCard() : feedCard(feed)}
+      </div>
+    </div>`);
+  bindRowActions(ctx, () => homePage(ctx));
+}
+
+function feedCard(feed) {
+  return html`<section class="card">
           <h2>People you follow</h2>
           ${feed.items.length ? html`<ul class="list">${feed.items.map((f) => html`<li>
             ${art(f.username, { round: true })}
@@ -174,10 +181,26 @@ export async function homePage(ctx) {
               <div class="sub">${f.nowPlaying ? html`<span class="eq"><i></i><i></i><i></i></span>${f.nowPlaying.track} — ${f.nowPlaying.artist}`
                 : f.latest ? html`${f.latest.track} — ${f.latest.artist} · ${ago(f.latest.ts)}` : 'No scrobbles yet'}</div></div>
           </li>`)}</ul>` : html`<p class="muted">You're not following anyone yet. Find people on the <a href="/charts">charts</a> page.</p>`}
-        </section>
-      </div>
-    </div>`);
-  bindRowActions(ctx, () => homePage(ctx));
+        </section>`;
+}
+
+/** Phone app: whether TrackFM is recording plays from other apps on this phone. */
+function phoneScrobblingCard() {
+  const st = phoneStatus();
+  return html`<section class="card"><h2>Phone scrobbling</h2>
+    ${st.granted
+      ? html`<p><span class="success">● On.</span> <span class="muted">Recording plays from ${st.enabledApps.length ? st.enabledApps.join(', ') : 'your music apps'}.</span></p>`
+      : html`<p class="muted">Off. Give TrackFM access to see what's playing, and it will scrobble Spotify, YouTube Music and other music apps automatically.</p>`}
+    <a class="btn small" href="/settings#scrobbling">${st.granted ? 'Choose apps' : 'Turn on'}</a></section>`;
+}
+
+export function phoneStatus() {
+  try {
+    const s = JSON.parse(window.TrackFMNative.scrobblerStatus());
+    return { granted: !!s.granted, sdk: s.sdk || 0, apps: s.apps || [], enabledApps: (s.apps || []).filter((a) => a.enabled).map((a) => a.label) };
+  } catch {
+    return { granted: false, apps: [], enabledApps: [] };
+  }
 }
 
 async function landing(ctx) {
@@ -256,7 +279,7 @@ export async function userPage(ctx) {
           ${profile.compatibility.sharedArtists.length ? html`<div class="muted small" style="max-width:280px">You both like ${profile.compatibility.sharedArtists.slice(0, 3).join(', ')}${profile.compatibility.sharedCount > 3 ? ` and ${fmt(profile.compatibility.sharedCount - 3)} more` : ''}</div>` : ''}</div>` : ''}
       </div>
     </div>
-    <nav class="tabs">${USER_TABS.map(([t, label]) => html`<a href="${userUrl(u.username, t)}" class="${t === tab ? 'active' : ''}">${label}</a>`)}</nav>`;
+    <nav class="tabs">${USER_TABS.filter(([t]) => !(isLocal() && (t === 'following' || t === 'followers'))).map(([t, label]) => html`<a href="${userUrl(u.username, t)}" class="${t === tab ? 'active' : ''}">${label}</a>`)}</nav>`;
 
   const bindFollow = () => {
     const b = ctx.el.querySelector('#follow-btn');
@@ -404,22 +427,22 @@ export async function artistPage(ctx) {
   ctx.render(html`
     <div class="profile-head entity">${artistArt(a.name, { round: false, large: true })}
       <div><div class="muted small">Artist</div><h1>${a.name}</h1>
-        <div class="metrics">${statMetric('Listeners', fmt(r.stats.listeners))}${statMetric('Scrobbles', fmt(r.stats.plays))}
-          ${mine ? statMetric('Your scrobbles', fmt(mine.plays)) : ''}${mine?.firstTs ? statMetric('You first played', dateStr(mine.firstTs)) : ''}</div>
+        <div class="metrics">${isLocal() ? '' : statMetric('Listeners', fmt(r.stats.listeners))}${statMetric(isLocal() ? 'Your scrobbles' : 'Scrobbles', fmt(r.stats.plays))}
+          ${mine && !isLocal() ? statMetric('Your scrobbles', fmt(mine.plays)) : ''}${mine?.firstTs ? statMetric('You first played', dateStr(mine.firstTs)) : ''}</div>
         <div class="row" style="margin-top:.8rem" id="tags">${tagsBlock(r.tags)}</div>
       </div></div>
     <div class="grid-2">
       <div>
-        <section class="card"><h2>Top tracks</h2>${rankedList(r.topTracks, 'tracks')}</section>
+        ${isLocal() ? '' : html`<section class="card"><h2>Top tracks</h2>${rankedList(r.topTracks, 'tracks')}</section>`}
         ${r.myTopTracks.length ? html`<section class="card"><h2>Your top tracks</h2>${rankedList(r.myTopTracks, 'tracks', { user: true })}</section>` : ''}
         ${r.myDaily.length ? html`<section class="card"><h2>Your listening history</h2>${barChart(timeline(r.myDaily, 0, Date.now() / 1000))}</section>` : ''}
         <section class="card"><h2>Albums</h2>${coverGrid(r.topAlbums, 'albums')}</section>
       </div>
       <div>
-        <section class="card"><h2>Similar artists</h2><p class="muted small">Based on what people here play alongside ${a.name}.</p>
+        <section class="card"><h2>Similar artists</h2><p class="muted small">Based on what ${isLocal() ? 'you play' : 'people here play'} alongside ${a.name}.</p>
           ${r.similar.length ? html`<ul class="list">${r.similar.map((s) => html`<li>${artistArt(s.name)}<div class="main"><a class="title" href="${artistUrl(s.name)}">${s.name}</a></div><span class="meta">${s.match}% match</span></li>`)}</ul>`
             : html`<p class="muted">Not enough listening data yet.</p>`}</section>
-        <section class="card"><h2>Top listeners</h2>${listenersList(r.topListeners)}</section>
+        ${isLocal() ? '' : html`<section class="card"><h2>Top listeners</h2>${listenersList(r.topListeners)}</section>`}
       </div>
     </div>`);
   bindRowActions(ctx, () => artistPage(ctx));
@@ -455,7 +478,7 @@ export async function trackPage(ctx) {
       <div><div class="muted small">Track</div><h1>${r.track.title}</h1>
         <div class="muted">by <a href="${artistUrl(r.artist.name)}">${r.artist.name}</a>${r.albums[0] ? html` · from <a href="${albumUrl(r.artist.name, r.albums[0].name)}">${r.albums[0].name}</a>` : ''}
           ${r.track.durationMs ? ` · ${Math.floor(r.track.durationMs / 60000)}:${String(Math.round(r.track.durationMs / 1000) % 60).padStart(2, '0')}` : ''}</div>
-        <div class="metrics">${statMetric('Listeners', fmt(r.stats.listeners))}${statMetric('Scrobbles', fmt(r.stats.plays))}${mine ? statMetric('Your scrobbles', fmt(mine.plays)) : ''}</div>
+        <div class="metrics">${isLocal() ? '' : statMetric('Listeners', fmt(r.stats.listeners))}${statMetric(isLocal() ? 'Your scrobbles' : 'Scrobbles', fmt(r.stats.plays))}${mine && !isLocal() ? statMetric('Your scrobbles', fmt(mine.plays)) : ''}</div>
         ${state.me ? html`<div class="row" style="margin-top:.8rem">
           <button class="btn ${r.loved ? '' : 'primary'}" data-love="${r.loved ? '0' : '1'}" data-artist="${r.artist.name}" data-track="${r.track.title}" id="love-big">${r.loved ? '♥ Loved' : '♡ Love'}</button>
           <button class="btn" id="scrobble-now">Scrobble now</button>
@@ -467,7 +490,7 @@ export async function trackPage(ctx) {
         <section class="card"><h2>Your scrobbles</h2>${r.myRecent.length ? html`<ul class="list">${r.myRecent.map((s) => html`<li><div class="main">${new Date(s.ts * 1000).toLocaleString()}</div><span class="meta">${s.album || ''} · ${s.source}</span></li>`)}</ul>` : html`<p class="muted">You haven't scrobbled this track.</p>`}</section>
       </div>
       <div>
-        <section class="card"><h2>Top listeners</h2>${listenersList(r.topListeners)}</section>
+        ${isLocal() ? '' : html`<section class="card"><h2>Top listeners</h2>${listenersList(r.topListeners)}</section>`}
         ${r.albums.length ? html`<section class="card"><h2>Appears on</h2><ul class="list">${r.albums.map((al) => html`<li>${albumArt(r.artist.name, al.name)}<div class="main"><a class="title" href="${albumUrl(r.artist.name, al.name)}">${al.name}</a></div></li>`)}</ul></section>` : ''}
       </div>
     </div>`);
@@ -491,12 +514,12 @@ export async function albumPage(ctx) {
   ctx.render(html`
     <div class="profile-head entity">${albumArt(r.artist.name, r.album.title, { size: 160, large: true })}
       <div><div class="muted small">Album</div><h1>${r.album.title}</h1><div class="muted">by <a href="${artistUrl(r.artist.name)}">${r.artist.name}</a></div>
-        <div class="metrics">${statMetric('Listeners', fmt(r.stats.listeners))}${statMetric('Scrobbles', fmt(r.stats.plays))}${r.stats.mine ? statMetric('Your scrobbles', fmt(r.stats.mine.plays)) : ''}</div></div></div>
+        <div class="metrics">${isLocal() ? '' : statMetric('Listeners', fmt(r.stats.listeners))}${statMetric(isLocal() ? 'Your scrobbles' : 'Scrobbles', fmt(r.stats.plays))}${r.stats.mine && !isLocal() ? statMetric('Your scrobbles', fmt(r.stats.mine.plays)) : ''}</div></div></div>
     <div class="grid-2">
       <section class="card"><h2>Tracks</h2><ol class="list">${r.tracks.map((t, i) => html`<li class="bar-row"><span class="barfill" style="width:${(t.plays / max) * 100}%"></span>
         <span class="rank">${i + 1}</span><div class="main"><a class="title" href="${trackUrl(r.artist.name, t.name)}">${t.name}</a></div>
-        <span class="meta">${fmt(t.plays)} plays${state.me ? ` · ${fmt(t.myPlays)} yours` : ''}</span></li>`)}</ol></section>
-      <section class="card"><h2>Top listeners</h2>${listenersList(r.topListeners)}</section>
+        <span class="meta">${fmt(t.plays)} plays${state.me && !isLocal() ? ` · ${fmt(t.myPlays)} yours` : ''}</span></li>`)}</ol></section>
+      ${isLocal() ? '' : html`<section class="card"><h2>Top listeners</h2>${listenersList(r.topListeners)}</section>`}
     </div>`);
 }
 
