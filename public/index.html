@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TrackFM</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23f2994a'/><path d='M9 22V10l14 6z' fill='%23151319'/></svg>">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/js/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a href="/" class="brand"><span class="brand-mark">▶</span> TrackFM</a>
+    <form class="search" id="search-form" role="search">
+      <input type="search" name="q" placeholder="Search artists, tracks, albums, people" aria-label="Search">
+    </form>
+    <nav id="nav"></nav>
+  </header>
+  <main id="app" tabindex="-1"><p class="muted pad">Loading…</p></main>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
