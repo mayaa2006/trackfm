@@ -10,7 +10,9 @@ A standalone, single-person TrackFM. Everything runs on the phone: no server, no
   phone play (Spotify, YouTube Music, Apple Music, Deezer, Tidal, Poweramp and others), even while
   TrackFM is closed. A song counts once half of it has played, or 4 minutes, whichever comes first;
   songs under 30 seconds never count. You can switch individual apps on or off in Settings.
-- **Cover art** is looked up from Deezer, then iTunes, and cached on the phone. That's the only network use.
+- **Cover art** is looked up from Deezer, then iTunes. That's the only network use. Images are cached on
+  the phone shrunk to screen size (250 px thumbnails, 500 px page headers) as WebP at quality 90, about
+  11 KB and 34 KB each, and deleted after 30 days. *App info → Storage → Clear cache* empties it at any time.
 
 ## Install
 

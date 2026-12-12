@@ -3,7 +3,11 @@ package fm.track.app;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
+import android.os.Build;
+import android.util.Log;
 import android.webkit.WebResourceResponse;
 
 import org.json.JSONArray;
@@ -33,10 +37,21 @@ import java.util.concurrent.Semaphore;
  * looks the picture up on Deezer, then iTunes (no API keys needed), remembers the result in
  * the same `artwork` table the server uses, and caches the image file on the phone.
  * A port of src/artwork.js's matching rules.
+ *
+ * Cached images are shrunk to what the screen needs (250 px for thumbnails, 500 px for page
+ * headers), re-encoded as WebP and deleted after 30 days.
  */
 final class Artwork {
     private static final long FOUND_TTL = 90L * 86400, MISS_TTL = 7L * 86400;
     private static final String UA = "TrackFM-Android/" + BuildInfo.VERSION;
+
+    /** Thumbnails show at up to ~90 CSS px, page headers at up to 160; ×3 for sharp screens. */
+    static final int SMALL_PX = 250, LARGE_PX = 500;
+    /** WebP quality. 90 looks the same as the source and is ~25% smaller than it; lossless is ~3× bigger. */
+    static final int WEBP_QUALITY = 90;
+    static final long KEEP_MS = 30L * 86_400_000;
+    private static final long SWEEP_EVERY_MS = 6L * 3_600_000;
+    private volatile long lastSweep;
 
     private final Context context;
     private final File cacheDir;
@@ -48,6 +63,25 @@ final class Artwork {
         this.cacheDir = new File(context.getCacheDir(), "art");
         //noinspection ResultOfMethodCallIgnored
         cacheDir.mkdirs();
+        sweepSoon();
+    }
+
+    /** Deletes cached images older than 30 days, and files left by older versions (unshrunk JPEGs). */
+    private void sweepSoon() {
+        long now = System.currentTimeMillis();
+        if (now - lastSweep < SWEEP_EVERY_MS) return;
+        lastSweep = now;
+        new Thread(() -> {
+            File[] files = cacheDir.listFiles();
+            if (files == null) return;
+            int gone = 0;
+            for (File f : files) {
+                if (!f.getName().endsWith(".webp") || now - f.lastModified() > KEEP_MS) {
+                    if (f.delete()) gone++;
+                }
+            }
+            if (gone > 0) Log.i("TrackFM", "artwork cache: deleted " + gone + " old images");
+        }, "art-sweep").start();
     }
 
     /* ---------------- matching, as in src/artwork.js ---------------- */
@@ -82,10 +116,11 @@ final class Artwork {
                 if (album != null) found = resolve("album", artist, album);
             }
             if (found == null) return notFound();
-            String url = large && found[1] != null ? found[1] : found[0];
-            byte[] img = image(url);
+            sweepSoon();
+            String url = large && found[1] != null ? smaller(found[1]) : found[0];
+            Image img = image(url, large ? LARGE_PX : SMALL_PX);
             if (img == null) return notFound();
-            WebResourceResponse r = new WebResourceResponse(guessMime(url), null, new ByteArrayInputStream(img));
+            WebResourceResponse r = new WebResourceResponse(img.mime, null, new ByteArrayInputStream(img.bytes));
             Map<String, String> h = new HashMap<>();
             h.put("Cache-Control", "max-age=86400");
             r.setResponseHeaders(h);
@@ -169,13 +204,13 @@ final class Artwork {
             JSONObject o = data.getJSONObject(i);
             if ("artist".equals(kind)) {
                 if (same(o.optString("name"), artist) && realDeezerPic(o.optString("picture_medium", null)))
-                    return new String[]{o.getString("picture_medium"), o.optString("picture_xl", o.optString("picture_big")), "deezer"};
+                    return new String[]{o.getString("picture_medium"), o.optString("picture_big", o.optString("picture_xl")), "deezer"};
             } else {
                 JSONObject al = "album".equals(kind) ? o : o.optJSONObject("album");
                 String title = "album".equals(kind) ? o.optString("title") : o.optString("title");
                 JSONObject ar = o.optJSONObject("artist");
                 if (al != null && same(title, name) && ar != null && same(ar.optString("name"), artist) && realDeezerPic(al.optString("cover_medium", null)))
-                    return new String[]{al.getString("cover_medium"), al.optString("cover_xl", al.optString("cover_big")), "deezer"};
+                    return new String[]{al.getString("cover_medium"), al.optString("cover_big", al.optString("cover_xl")), "deezer"};
             }
         }
         return null;
@@ -190,16 +225,31 @@ final class Artwork {
             String title = "album".equals(kind) ? o.optString("collectionName") : o.optString("trackName");
             String art = o.optString("artworkUrl100", null);
             if (art != null && same(title, name) && same(o.optString("artistName"), artist))
-                return new String[]{art.replace("100x100", "300x300"), art.replace("100x100", "1000x1000"), "itunes"};
+                return new String[]{art.replace("100x100", "300x300"), art.replace("100x100", "600x600"), "itunes"};
         }
         return null;
     }
 
     /* ---------------- HTTP + image cache ---------------- */
 
-    private byte[] image(String url) throws Exception {
-        File f = new File(cacheDir, sha1(url));
-        if (f.exists()) return readAll(new FileInputStream(f));
+    /** Large-image URLs saved by version 0.2.0 point at 1000 px files; ask for the smaller size instead. */
+    static String smaller(String url) {
+        if (url == null) return null;
+        return url.replace("/1000x1000-", "/500x500-").replace("/1000x1000bb.", "/600x600bb.");
+    }
+
+    private static final class Image {
+        final byte[] bytes; final String mime;
+        Image(byte[] bytes, String mime) { this.bytes = bytes; this.mime = mime; }
+    }
+
+    private Image image(String url, int maxPx) throws Exception {
+        File f = new File(cacheDir, sha1(url) + "-" + maxPx + ".webp");
+        if (f.exists()) {
+            if (System.currentTimeMillis() - f.lastModified() <= KEEP_MS) return new Image(readAll(new FileInputStream(f)), "image/webp");
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();
+        }
         network.acquireUninterruptibly();
         byte[] bytes;
         try {
@@ -208,8 +258,34 @@ final class Artwork {
             network.release();
         }
         if (bytes == null) return null;
-        try (FileOutputStream out = new FileOutputStream(f)) { out.write(bytes); }
-        return bytes;
+        byte[] webp = toWebp(bytes, maxPx);
+        if (webp == null) return new Image(bytes, guessMime(url)); // couldn't decode it: show as-is, don't keep
+        File tmp = new File(cacheDir, f.getName() + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(webp); }
+        if (!tmp.renameTo(f)) //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+        return new Image(webp, "image/webp");
+    }
+
+    /** Scales the image down so neither side exceeds maxPx, and encodes it as WebP. */
+    static byte[] toWebp(byte[] source, int maxPx) {
+        Bitmap bm = BitmapFactory.decodeByteArray(source, 0, source.length);
+        if (bm == null) return null;
+        try {
+            int w = bm.getWidth(), h = bm.getHeight(), side = Math.max(w, h);
+            if (side > maxPx) {
+                Bitmap scaled = Bitmap.createScaledBitmap(bm, Math.max(1, Math.round(w * (float) maxPx / side)),
+                        Math.max(1, Math.round(h * (float) maxPx / side)), true);
+                if (scaled != bm) { bm.recycle(); bm = scaled; }
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            @SuppressWarnings("deprecation")
+            Bitmap.CompressFormat fmt = Build.VERSION.SDK_INT >= 30 ? Bitmap.CompressFormat.WEBP_LOSSY : Bitmap.CompressFormat.WEBP;
+            if (!bm.compress(fmt, WEBP_QUALITY, out)) return null;
+            return out.toByteArray();
+        } finally {
+            bm.recycle();
+        }
     }
 
     private static String get(String url) throws IOException {
